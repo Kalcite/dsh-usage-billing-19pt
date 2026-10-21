@@ -17,6 +17,7 @@ import { usageOverview, defaultHome } from '../lib/ledger.js'
  * 文案里，只写短名会让 `indexOf` 命中按钮而不是区块。
  */
 const SECTION_TITLES = [
+  '账户余额（DeepSeek 官方）',
   '本日消费时段分布',
   'Token 构成',
   '峰谷账单',
@@ -84,15 +85,46 @@ if (globalThis.navigator === undefined || globalThis.navigator.userAgent === und
 }
 
 /**
+ * 余额桩：主机侧 `GET /usage-billing/balance` 的返回（假数据，绝不联网）。
+ */
+const balancePayload = {
+  ok: true,
+  disabled: false,
+  balance: {
+    configured: true,
+    source: 'credentials-file',
+    isAvailable: true,
+    infos: [{ currency: 'CNY', totalBalance: 123.45, grantedBalance: 10, toppedUpBalance: 113.45 }],
+    fetchedAt: Date.UTC(2026, 9, 22, 1, 0, 0),
+    error: null,
+  },
+}
+
+/** 余额被请求了几次。 */
+let balanceCalls = 0
+
+/**
  * 面板要用的 HTTP 桩。
  *
- * **必须只拦 `/usage-billing/summary`，其余请求透传给真实 fetch**：测试入口让所有
- * 测试文件在同一个进程里、共享同一套全局，而这个桩会替换 `globalThis.fetch`。
- * 如果无差别返回本文件的 overview，同进程里别的用例（host-route 打真实回环
- * HTTP）就会收到错的数据——症状是它们单独跑全绿、进套件后集体失败。
+ * **只拦本插件自己的 `/usage-billing/summary` 与 `/usage-billing/balance`，其余请求
+ * 透传给真实 fetch**：测试入口让所有测试文件在同一个进程里、共享同一套全局，而这个
+ * 桩会替换 `globalThis.fetch`。如果无差别返回本文件的 overview，同进程里别的用例
+ * （host-route 打真实回环 HTTP）就会收到错的数据——症状是它们单独跑全绿、进套件后
+ * 集体失败。余额同理：绝不能落到真实网络。
  */
 const fetchStub = async (url, init) => {
-  if (!String(url).includes('/usage-billing/summary')) return realFetch(url, init)
+  const target = String(url)
+  if (target.includes('/usage-billing/balance')) {
+    balanceCalls += 1
+    const payload = JSON.stringify(balancePayload)
+    return {
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse(payload),
+      text: async () => payload,
+    }
+  }
+  if (!target.includes('/usage-billing/summary')) return realFetch(url, init)
   fetchCalls += 1
   const body = JSON.stringify({ ok: true, overview: realOverview })
   return {
@@ -178,6 +210,22 @@ test('面板真实挂载后渲染出完整页面', () => {
   }
   assert.ok(html.includes('作者 @1999Pt'), '必须有作者署名')
   console.log(`  渲染 ${html.length} 字符，fetch ${fetchCalls} 次，全部区块齐备`)
+})
+
+test('账户余额区块：显示官方余额、Key 来源与续航', () => {
+  const section = sectionHtml('账户余额（DeepSeek 官方）')
+  assert.ok(section.length > 100, '应能切出账户余额区块')
+  assert.ok(balanceCalls >= 1, '应请求 /usage-billing/balance')
+  for (const label of ['总余额', '充值余额', '赠金', '预计可用']) {
+    assert.ok(section.includes(label), `余额区块缺少「${label}」`)
+  }
+  assert.ok(section.includes('¥123.45'), '应显示总余额金额')
+  assert.ok(section.includes('账户状态'), '应显示账户是否可用')
+  assert.ok(section.includes('DSH 凭据文件'), '应显示 Key 来源（不回显 Key 本身）')
+  assert.ok(section.includes('api.deepseek.com/user/balance'), '应说明数据来自官方接口')
+  // 卡片目录里要能勾出余额卡（默认不显示）
+  assert.ok(html.includes('余额'), '卡片选择器里应有余额项')
+  console.log(`  账户余额区块：余额 ¥123.45 · 来源 DSH 凭据文件 · balance 请求 ${balanceCalls} 次`)
 })
 
 test('本日消费时段分布：24 根柱子 + 独立刻度行 + 今日合计', () => {

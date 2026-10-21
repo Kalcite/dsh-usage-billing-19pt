@@ -26,6 +26,8 @@ export { defaultHome, listSessionLogs, usageOverview, RECENT_LIMIT } from './led
 export type { DayHourBucket, DayRow, HourRow, ModelRow, RecentCall, SessionRow, UsageOverview, UsageRow, } from './ledger.js';
 export { EXPORT_SCOPES, contentDisposition, exportFilename, exportFilenameUtf8, exportRows, isExportFormat, isExportScope, renderExport, toCsv, } from './export.js';
 export type { ExportFormat, ExportScope } from './export.js';
+export { BALANCE_CACHE_MS, BALANCE_ENDPOINT, BALANCE_ERROR_CACHE_MS, BALANCE_TIMEOUT_MS, CREDENTIALS_FILENAME, createBalanceReader, emptySnapshot, estimateRunway, looksLikeApiKey, parseBalanceResponse, parseCredentialsApiKey, resolveApiKey, } from './balance.js';
+export type { ApiKeySource, BalanceInfo, BalanceSnapshot, BalanceReader } from './balance.js';
 export { parseSessionLog } from './parse.js';
 export type { ParsedSessionLog, UsageSample } from './parse.js';
 export { parseSessionLogName, pickSessionLog, projectDisplayName } from './filenames.js';
@@ -79,7 +81,7 @@ export interface Config {
     weekendRelax: Volatile<boolean>;
     /** 周末规则生效日期（`YYYY-MM-DD`，当日 00:00 起）；留空 = 始终生效 */
     weekendRelaxFrom: Volatile<string>;
-    /** 统计时区（IANA 名称）；留空 = 跟随运行环境本地时区 */
+    /** 统计时区（IANA 名称）；留空 = `Asia/Shanghai`（峰谷时段按北京时间定义） */
     timezone: Volatile<string>;
     /** 会话数据目录；留空 = `$DSH_HOME`（再回落 `~/.dsh`） */
     home: Volatile<string>;
@@ -97,9 +99,29 @@ export interface Config {
     }[]>;
     /**
      * 补充的调休上班日（`YYYY-MM-DD`，叠加在内置数据之上）。
-     * 这些日期按工作日区分峰谷，不再享受「周末全天空闲」。
+     *
+     * 调休上班的周末**仍按周末计费**（全天空闲），这里只影响「这段日期是上班日」的
+     * 展示语义，不会把它改成工作日峰谷。
      */
     extraMakeupWorkdays: Volatile<string[]>;
+    /**
+     * 是否在面板里显示 DeepSeek 官方账户余额。
+     *
+     * 开启后插件会向 `https://api.deepseek.com/user/balance` 发一次只读请求（结果
+     * 缓存 10 分钟）。关掉则完全不联网，其余功能不受影响。
+     */
+    balanceEnabled: Volatile<boolean>;
+    /**
+     * DeepSeek API Key，用于查询官方余额。
+     *
+     * **留空即可**：插件会依次尝试环境变量 `DEEPSEEK_API_KEY` 与
+     * `$DSH_HOME/.credentials.yaml` 里 `refs.DEEPSEEK_API_KEY` 的值。
+     *
+     * 注意：填在这里会被 Loader 写进 profile patch（明文）。若不想把 Key 落到配置
+     * 文件里，请改用环境变量或凭据文件。插件不会把 Key 写进日志，也不会通过任何
+     * 路由返回它。
+     */
+    apiKey: Volatile<string>;
 }
 /**
  * 计费规则的 schema。

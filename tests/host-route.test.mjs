@@ -144,13 +144,15 @@ test('插件导出面符合 DSH 主机插件契约', () => {
 
 test('Config schema 解析空对象后每个字段都是 volatile 引用', () => {
   const parsed = new Config({})
-  for (const key of ['offPeakMultiplier', 'peakSlots', 'weekendRelax', 'weekendRelaxFrom', 'timezone', 'home', 'models']) {
+  for (const key of ['offPeakMultiplier', 'peakSlots', 'weekendRelax', 'weekendRelaxFrom', 'timezone', 'home', 'models', 'balanceEnabled', 'apiKey']) {
     assert.ok(key in parsed, `缺少字段 ${key}`)
     assert.equal(typeof parsed[key].get, 'function', `${key} 应为 volatile 引用`)
   }
   assert.equal(parsed.offPeakMultiplier.get(), 0.5)
   assert.equal(parsed.weekendRelax.get(), true)
   assert.equal(parsed.weekendRelaxFrom.get(), '2026-08-23')
+  assert.equal(parsed.balanceEnabled.get(), true, '余额默认开启')
+  assert.equal(parsed.apiKey.get(), '', 'apiKey 默认留空（走环境变量/凭据文件）')
   const slots = parsed.peakSlots.get()
   assert.deepEqual({ ...slots[0] }, { start: 9, end: 12 })
   assert.deepEqual({ ...slots[1] }, { start: 14, end: 18 })
@@ -423,6 +425,21 @@ test('默认计费按时区归一（高峰 09:00 在北京时间判定）', asyn
     // 会话 alpha：北京 09:00 → 高峰；会话 beta：北京 13:00 → 空闲
     assert.ok(Math.abs(overview.totals.peakCost - 3) < 1e-9, `高峰费用应为 3，实际 ${overview.totals.peakCost}`)
     assert.ok(Math.abs(overview.totals.offPeakCost - 3) < 1e-9, `空闲费用应为 3，实际 ${overview.totals.offPeakCost}`)
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('/balance 关闭余额查询时直接返回 disabled，且绝不联网', async () => {
+  const harness = await mount({ balanceEnabled: false })
+  try {
+    const response = await get(harness.port, `${ROUTE_PREFIX}/balance`)
+    assert.equal(response.status, 200)
+    assert.equal(response.body.ok, true)
+    assert.equal(response.body.disabled, true, '关闭时应回 disabled')
+    assert.equal(response.body.balance.configured, false)
+    assert.deepEqual(response.body.balance.infos, [])
+    assert.equal(response.body.balance.error, null)
   } finally {
     await harness.dispose()
   }

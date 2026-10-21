@@ -24,10 +24,14 @@ import z from '@deepseek-ai/schemastery'
 // 并声明 `webserver/index-inject` 事件。没有值的引入。
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { DEFAULT_PRICING, pricingCalendarCoverage, resolvePricing, type ModelPrice, type PricingRule } from './pricing.js'
 import { defaultHome, usageOverview, type UsageOverview } from './ledger.js'
 import { cachePathFor, fingerprintOf, pricingKeyOf, readCache, sameFingerprint, writeCache } from './cache.js'
 import { contentDisposition, isExportFormat, isExportScope, renderExport } from './export.js'
+import { CREDENTIALS_FILENAME, createBalanceReader, emptySnapshot } from './balance.js'
 
 export { DEFAULT_PRICING, MODEL_LABELS, modelLabel, resolvePricing } from './pricing.js'
 export type { ModelPrice, PeakSlot, PricingRule, TokenBuckets } from './pricing.js'
@@ -54,6 +58,21 @@ export {
   toCsv,
 } from './export.js'
 export type { ExportFormat, ExportScope } from './export.js'
+export {
+  BALANCE_CACHE_MS,
+  BALANCE_ENDPOINT,
+  BALANCE_ERROR_CACHE_MS,
+  BALANCE_TIMEOUT_MS,
+  CREDENTIALS_FILENAME,
+  createBalanceReader,
+  emptySnapshot,
+  estimateRunway,
+  looksLikeApiKey,
+  parseBalanceResponse,
+  parseCredentialsApiKey,
+  resolveApiKey,
+} from './balance.js'
+export type { ApiKeySource, BalanceInfo, BalanceSnapshot, BalanceReader } from './balance.js'
 export { parseSessionLog } from './parse.js'
 export type { ParsedSessionLog, UsageSample } from './parse.js'
 export { parseSessionLogName, pickSessionLog, projectDisplayName } from './filenames.js'
@@ -108,7 +127,7 @@ export interface Config {
   weekendRelax: Volatile<boolean>
   /** 周末规则生效日期（`YYYY-MM-DD`，当日 00:00 起）；留空 = 始终生效 */
   weekendRelaxFrom: Volatile<string>
-  /** 统计时区（IANA 名称）；留空 = 跟随运行环境本地时区 */
+  /** 统计时区（IANA 名称）；留空 = `Asia/Shanghai`（峰谷时段按北京时间定义） */
   timezone: Volatile<string>
   /** 会话数据目录；留空 = `$DSH_HOME`（再回落 `~/.dsh`） */
   home: Volatile<string>
@@ -122,9 +141,29 @@ export interface Config {
   extraHolidays: Volatile<{ name?: string; from: string; to: string }[]>
   /**
    * 补充的调休上班日（`YYYY-MM-DD`，叠加在内置数据之上）。
-   * 这些日期按工作日区分峰谷，不再享受「周末全天空闲」。
+   *
+   * 调休上班的周末**仍按周末计费**（全天空闲），这里只影响「这段日期是上班日」的
+   * 展示语义，不会把它改成工作日峰谷。
    */
   extraMakeupWorkdays: Volatile<string[]>
+  /**
+   * 是否在面板里显示 DeepSeek 官方账户余额。
+   *
+   * 开启后插件会向 `https://api.deepseek.com/user/balance` 发一次只读请求（结果
+   * 缓存 10 分钟）。关掉则完全不联网，其余功能不受影响。
+   */
+  balanceEnabled: Volatile<boolean>
+  /**
+   * DeepSeek API Key，用于查询官方余额。
+   *
+   * **留空即可**：插件会依次尝试环境变量 `DEEPSEEK_API_KEY` 与
+   * `$DSH_HOME/.credentials.yaml` 里 `refs.DEEPSEEK_API_KEY` 的值。
+   *
+   * 注意：填在这里会被 Loader 写进 profile patch（明文）。若不想把 Key 落到配置
+   * 文件里，请改用环境变量或凭据文件。插件不会把 Key 写进日志，也不会通过任何
+   * 路由返回它。
+   */
+  apiKey: Volatile<string>
 }
 
 /**
@@ -161,12 +200,18 @@ export const Config = z.object({
     to: z.string(),
   })).default([]).volatile(),
   extraMakeupWorkdays: z.array(z.string())
-    // 这一行刻意留在这里：它是设置表单的最后一个字段，description 会渲染在
-    // 「设置 → 插件 → dsh-usage-billing-19pt」的最下方。
     .description('补充的调休上班日（YYYY-MM-DD，叠加在内置 2026 年数据之上）。'
-      + '计费口径：调休上班的周末（即所有周末）与中国法定节假日全天均按空闲时段计费。'
-      + '—— 作者 @1999Pt')
+      + '计费口径：调休上班的周末（即所有周末）与中国法定节假日全天均按空闲时段计费。')
     .default([]).volatile(),
+  balanceEnabled: z.boolean()
+    .description('在面板里显示 DeepSeek 官方账户余额（调用 api.deepseek.com/user/balance，只读，结果缓存 10 分钟）。关掉后本插件完全不联网。')
+    .default(true).volatile(),
+  apiKey: z.string()
+    // 最后一个字段：description 会渲染在设置表单最下方。
+    .description('查询官方余额用的 DeepSeek API Key。留空即可——会依次尝试环境变量 DEEPSEEK_API_KEY '
+      + '与 $DSH_HOME/.credentials.yaml 的 refs.DEEPSEEK_API_KEY。填在这里会被明文写进 profile patch；'
+      + '插件不会把它写进日志，也不会通过任何路由返回它。—— 作者 @1999Pt')
+    .default('').volatile(),
 }) as unknown as z<Config>
 
 /**
@@ -330,6 +375,25 @@ export function apply(ctx: Context, config: Config): void {
     return { value, source: 'scan' }
   }
 
+  /** 余额功能的配置快照（每次读取都取最新值，改配置无需重启）。 */
+  const activeBalanceConfig = (): { enabled: boolean; apiKey: string } => ({
+    enabled: current(config.balanceEnabled),
+    apiKey: current(config.apiKey),
+  })
+
+  /**
+   * 官方余额读取器（带 10 分钟 TTL 缓存）。
+   *
+   * 用 getter 而不是在创建时取快照：`resolveApiKey` 在**每次 read** 时都会读
+   * `configured` / `credentialsPath`，所以改设置或换环境变量后下一次请求即生效。
+   */
+  const balanceReader = createBalanceReader({
+    get configured() { return current(config.apiKey) },
+    get credentialsPath() { return join(activeHome(), CREDENTIALS_FILENAME) },
+    env: process.env,
+    readFile: (file: string) => readFileSync(file, 'utf8'),
+  })
+
   // 配置变更后立刻作废进程内缓存，否则界面要等一个缓存周期才看到新单价。
   // 磁盘缓存不用清：它的键含计费规则指纹，规则一变自然不命中。
   ctx.on('loader/volatile-update', () => {
@@ -395,6 +459,16 @@ export function apply(ctx: Context, config: Config): void {
           // Node 的 setHeader 会抛 ERR_INVALID_CHAR，导出直接变 500。
           res.setHeader('Content-Disposition', contentDisposition(value, scopeParam, formatParam))
           res.end(body)
+          return
+        }
+        if (route === '/balance') {
+          // 官方账户余额：只读、独立成路由，失败也不影响看板其余部分。
+          if (!activeBalanceConfig().enabled) {
+            writeJson(res, 200, { ok: true, disabled: true, balance: emptySnapshot() })
+            return
+          }
+          const snapshot = await balanceReader.read(url.searchParams.get('refresh') === '1')
+          writeJson(res, 200, { ok: true, disabled: false, balance: snapshot })
           return
         }
         if (route === '/health') {

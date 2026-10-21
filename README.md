@@ -16,6 +16,7 @@ DeepSeek Harness 的**用量与计费**插件。扫描会话日志统计 Token �
 | --- | --- |
 | 概览卡片 | **显示项可自选**（累计消费额 / 累计 token / 今日消费额 / 今日 token / 按模型拆分 / 缓存读取 / 会话数 / 活跃天数 / 相对全高峰节省 / 高峰占比，也可以**一张都不显示**）；选择记在本机 localStorage |
 | 本日消费时段分布 | **今日 24 个小时各自的费用**柱状图，高峰时段高亮、刻度独立一行；顶部给出今日合计与高峰时段定义 |
+| 账户余额 | 内置**官方余额查看**：总余额 / 充值余额 / 赠金 / 账户是否可用 / Key 来源 / 拉取时间，外加按近 7 天日均花费的**续航预估**；可手动刷新，每 10 分钟自动刷新。未配置 Key 或接口出错时给可读提示，不影响其余看板 |
 | Token 构成 | 缓存命中输入 / 未命中输入 / 输出 / 缓存写入的占比饼图，含各桶单价（单价按实际计价档，不再一律显示 `_default`） |
 | 峰谷账单 | 高峰费用、空闲费用、相对全高峰节省、高峰 token 占比 |
 | 模型构成 | 每个模型的 token 与费用（多模型分别计价） |
@@ -171,6 +172,8 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
     weekendRelaxFrom: '2026-08-23'  # 该日期 00:00 起生效；留空 = 始终生效
     # timezone: 'Asia/Shanghai'     # 统计时区；留空 = Asia/Shanghai（默认，见下）
     # home: 'C:\Users\you\.dsh'     # 会话数据目录；留空 = $DSH_HOME
+    balanceEnabled: true            # 是否显示官方账户余额（false = 本插件完全不联网）
+    # apiKey: 'sk-…'                # 留空即可：依次用 DEEPSEEK_API_KEY 与 .credentials.yaml
     models:
       deepseek-flash:      { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
       deepseek-v4-pro:     { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 9 }
@@ -261,6 +264,40 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
 桶费用 = Σ_模型 (输入×inputPerM + 输出×outputPerM + 缓存读×cacheReadPerM + 缓存写×cacheWritePerM) / 1e6 × 峰谷系数
 峰谷系数 = 高峰 ? 1 : offPeakMultiplier
 ```
+
+---
+
+## 账户余额（DeepSeek 官方接口）
+
+面板里内置余额查看，调用官方**只读**接口：
+
+```
+GET https://api.deepseek.com/user/balance
+Authorization: Bearer <API_KEY>
+```
+
+返回 `is_available` 与按币种拆分的 `total_balance` / `granted_balance` / `topped_up_balance`
+（[官方文档](https://api-docs.deepseek.com/api/get-user-balance)）。
+
+### API Key 从哪来
+
+按优先级依次尝试，**都不会写进日志、也不会通过任何路由返回**：
+
+1. 插件配置 `apiKey`（设置 → 插件 → dsh-usage-billing-19pt）。注意它会被 Loader **明文**写进 profile patch，不想这样就用后两种；
+2. 环境变量 `DEEPSEEK_API_KEY`；
+3. `$DSH_HOME/.credentials.yaml` 里 `refs.DEEPSEEK_API_KEY` 的值 —— **开箱即用的那一条**：DSH 自己配好 Key 后这里就有，无需再填。
+
+> 实测这个凭据文件的形状是 `refs.DEEPSEEK_API_KEY: sk-…`（值本身就是 Key），而
+> `records:` 下还另有 `payload.secret` —— 那是**别的凭据**，插件不会去碰它。
+
+### 行为
+
+- 主机侧缓存 **10 分钟**；失败结果只缓存 60 秒，接口恢复后自动自愈。`?refresh=1` 强制刷新，面板右上角「刷新」走的就是它；
+- 单次请求 **8 秒超时**；
+- 余额走**独立路由** `/usage-billing/balance`，不塞进 `/summary`：网络慢或接口抖动只影响余额那一块，看板照常出数；
+- 设置里 `balanceEnabled: false` 可完全关掉，此时本插件**完全不联网**；
+- 「预计可用」= 总余额 ÷ 近 7 个**日历日**的日均花费，给出预计可用天数与耗尽日期；没有用量时显示「—」而不是 Infinity；
+- 未配置 Key / 接口报错 / 被关闭，三种情况都只在那一个区块里给可读提示，不会让面板白屏。
 
 ---
 
@@ -386,6 +423,7 @@ generation 0 的同一份用量因此被计两次。实测本机全部 generatio
 | `GET /usage-billing/summary` | 完整聚合结果（`?refresh=1` 跳过缓存，`?home=` 指定数据目录） |
 | `GET /usage-billing/pricing` | 当前生效的计费规则 |
 | `GET /usage-billing/export` | 导出：`?format=csv\|json&scope=day\|session\|model\|hour\|recent`，带 `Content-Disposition` |
+| `GET /usage-billing/balance` | 官方账户余额（`?refresh=1` 跳过 10 分钟缓存）；关闭或未配置时给可读状态 |
 | `GET /usage-billing/health` | 路由与数据目录自检 |
 
 路由套了一层**浏览器信任围栏**（回环地址，或部署声明的 `webRuntime.trustedHosts`），避免同一局域网内的其它来源读到本机用量。没有任何写入路径。
@@ -454,7 +492,8 @@ npm 上的 `dsh-usage-billing`（0.9.5，维护者 `ohmyrika`）是**另一套�
 | --- | --- | --- |
 | 取数 | 监听 `llm/stream` + 首次回填 | 扫会话日志 + 磁盘缓存 |
 | 导出 | `GET /usage-billing?action=export&format=csv&scope=day` —— **本机实测返回 HTTP 500，导出完全不可用** | `GET /usage-billing/export?format=csv&scope=day`，有测试覆盖 |
-| 预算 / 余额 / 双语 / 动态工具 | 有 | 无（不在本包范围内） |
+| 预算 / 双语 / 动态工具 | 有 | 无（不在本包范围内） |
+| 官方余额 | 有（设置页，自动检测 Key） | 有（看板内「账户余额」区块，`/usage-billing/balance`，同样自动检测 Key） |
 
 > ⚠️ 因此**两份不要同时装**：两者都会注册 `/usage-billing` 前缀路由，并且**换装本包后
 > `usage_billing` 动态工具会消失**（那是 0.9.5 提供的，本包不提供）。
@@ -478,6 +517,10 @@ npm 上的 `dsh-usage-billing`（0.9.5，维护者 `ohmyrika`）是**另一套�
    计费，账单偏高。`weekendRelaxFrom` 门槛保持不变。
 9. **新增「本日消费时段分布」图**：今日 24 小时的费用柱状图（高峰高亮 + 独立刻度行 +
    今日合计）。
+10. **内置官方余额查看**：新增 `/usage-billing/balance` 与看板里的「账户余额」区块，调用
+    DeepSeek `GET /user/balance`。API Key 自动从配置 / 环境变量 / `$DSH_HOME/.credentials.yaml`
+    取，**不回显、不进日志、不经路由返回**；10 分钟缓存、8 秒超时；顺带按近 7 天日均给出
+    「还能用几天 / 预计哪天耗尽」。余额走独立路由，接口抖动不会拖慢看板。
 
 > 计费口径这一条会**改变历史数字**：2026 年的 6 个调休上班日（01-04、02-14、02-28、05-09、
 > 09-20、10-10）里，落在 `weekendRelaxFrom` 之后的 09-20 与 10-10 的费用会下降。缓存键含
@@ -492,7 +535,7 @@ pnpm install
 pnpm run typecheck      # tsc --noEmit
 pnpm run build:client   # 只重建 lib/client.js
 pnpm run build          # 客户端产物 + tsc
-pnpm test               # 113 个用例，含真实 cordis + webserver 的集成测试
+pnpm test               # 128 个用例，含真实 cordis + webserver 的集成测试
 pnpm run verify         # 测试 + 客户端产物契约检查 + 真实会话库对账
 ```
 
@@ -507,6 +550,7 @@ pnpm run verify         # 测试 + 客户端产物契约检查 + 真实会话库
 - `tests/host-route.test.mjs` —— 把插件挂进真实 cordis + 真实 `dsh-host-webserver`，用合成的压缩会话库验证路由、计费数字、配置热更新、信任围栏、卸载时路由释放，以及 **`/export` 真的能导出**（BOM、`Content-Disposition`、非法参数 400）与 **`?home=` 真的生效**。
 - `tests/panel-render.test.mjs` —— 在 jsdom 里真正挂载看板，验证九个区块、24 小时刻度独立成行、热力时间窗、图标、槽位注册顺序、三个列表的 8 行滑块。
 - `tests/dashboard.test.mjs` —— 默认时区为北京（`TZ=UTC` 回归）、调休周末与法定节假日全天按空闲价、客户端与主机口径同构、无时间戳采样不进统计、`recent` 有界且峰谷正确、CSV/JSON 导出与文件名、卡片自选与 localStorage、分页夹回、今日汇总与本日时段分布与整体重算同口径。
+- `tests/balance.test.mjs` —— 余额：从凭据文件取 `refs.DEEPSEEK_API_KEY`（而不是 `records` 里的 secret）、Key 优先级与无效值回退、官方响应解析（缺字段不产生 NaN）、带缓存的读取器（成功 / 缓存命中 / force / HTTP 错误 / 网络异常 / 未配置不发请求 / 失败短缓存自愈）、以及「快照里绝不出现 Key」与续航预估。全程假 fetch，不联网。
 
 ---
 
