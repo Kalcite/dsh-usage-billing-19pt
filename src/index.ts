@@ -88,9 +88,9 @@ export const ROUTE_PREFIX = '/usage-billing'
  * 模块增强：本插件读取的事件与可选服务。
  *
  * `loader/volatile-update` 由 Loader 在 volatile 配置合并后触发，用来让派生
- * 的缓存失效；它不在 cordis 的内置事件表里，因此在这里声明。`webRuntime` 由
- * `@deepseek-ai/dsh-web-app` 在 Web 装配里提供（桌面 / headless 装配可能没有），
- * 所以按可选服务声明，用 `ctx.get` 读取。
+ * 的缓存失效；它不在 cordis 的内置事件表里，因此在这里声明。`webStartup` 由
+ * `web-startup` 行提供（DSH 0.2.1 起取代 `webRuntime`；桌面 / headless 装配可能
+ * 没有该服务），所以按可选服务声明，用 `ctx.get` 读取。
  */
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -99,8 +99,8 @@ declare module '@deepseek-ai/cordis' {
   }
 
   interface Context {
-    /** Web 装配的绑定派生值（受信主机名等）；非 Web 装配下为 undefined。 */
-    webRuntime?: { trustedHosts?: readonly string[] }
+    /** 启动期信任配置（`--trusted-host` authority）；非 Web 装配下为 undefined。 */
+    webStartup?: { trustedHosts?: readonly string[] }
   }
 }
 
@@ -134,7 +134,7 @@ export interface Config {
   /** 模型单价表；键是模型 id，`_default` 是兜底。留空则用官方默认表 */
   models: Volatile<Record<string, ModelPrice>>
   /**
-   * 补充的法定节假日区间（在**内置 2026 年数据之上追加**）。
+   * 补充的法定节假日区间（在**内置 2026-2027 年数据之上追加**）。
    *
    * 国务院每年 11 月左右公布次年安排，内置数据有明确截止点；之后的年份在这里补。
    */
@@ -200,7 +200,7 @@ export const Config = z.object({
     to: z.string(),
   })).default([]).volatile(),
   extraMakeupWorkdays: z.array(z.string())
-    .description('补充的调休上班日（YYYY-MM-DD，叠加在内置 2026 年数据之上）。'
+    .description('补充的调休上班日（YYYY-MM-DD，叠加在内置 2026-2027 年数据之上）。'
       + '计费口径：调休上班的周末（即所有周末）与中国法定节假日全天均按空闲时段计费。')
     .default([]).volatile(),
   balanceEnabled: z.boolean()
@@ -250,7 +250,7 @@ export function pricingFromConfig(config: Config): Partial<PricingRule> {
     rule.models = models
   }
 
-  // 节假日 / 调休：只传「用户补充」，`resolvePricing` 会叠加到内置 2026 年数据之上。
+  // 节假日 / 调休：只传「用户补充」，`resolvePricing` 会叠加到内置 2026-2027 年数据之上。
   const extraHolidays = current(config.extraHolidays)
     .filter((r) => DATE_RE.test(r.from) && DATE_RE.test(r.to) && r.to >= r.from)
     .map((r) => ({ name: r.name === undefined || r.name === '' ? '自定义假期' : r.name, from: r.from, to: r.to }))
@@ -403,11 +403,15 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: ROUTE_PREFIX,
+    // DSH 0.3 起 `auth` 缺省为 `required`：不带 Cookie 的本地调用（bin/usage-report.mjs、
+    // curl）会收到 503。本路由只读且自带 Host 信任围栏，因此显式声明 anonymous；
+    // `dsh-client-connection` 的 webserver/authorize 仍会先按受信主机名拒绝外部来源。
+    auth: 'anonymous',
     handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://dsh.internal')
       const route = url.pathname.slice(ROUTE_PREFIX.length) || '/'
 
-      if (!isTrustedRequest(req, ctx.get('webRuntime')?.trustedHosts ?? [])) {
+      if (!isTrustedRequest(req, ctx.get('webStartup')?.trustedHosts ?? [])) {
         writeJson(res, 403, { ok: false, error: 'forbidden' })
         return
       }

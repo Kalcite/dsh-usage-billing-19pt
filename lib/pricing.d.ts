@@ -1,10 +1,18 @@
 /**
  * 计费规则与单价计算（主机侧与浏览器侧共用同一份纯逻辑）。
  *
- * 默认值取自 DeepSeek 官方定价文档（人民币 / 百万 token）：
- *   https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
+* 默认值取自 DeepSeek 官方定价文档（人民币 / 百万 token）：
+*   https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
+ * 采集于 2026-12-13：
  *
- * 峰谷规则：
+ *   | 模型            | 输入（缓存命中） | 输入（未命中） | 输出 |
+ *   | deepseek-flash  | 0.04 / 0.02      | 2 / 1          | 8 / 4 |
+ *   | deepseek-v4-pro | 0.30 / 0.15      | 9 / 4.5        | 27 / 13.5 |
+ *
+ * 每格为「高峰 / 空闲」；空闲价为高峰价的一半。DeepSeek 官方价目表里没有单独的缓存
+ * 写入价格，缓存写入因此按 0 计（这些 token 也不进 `inputTokens`）。
+*
+* 峰谷规则：
  *   - 高峰时段 09:00-12:00、14:00-18:00（北京时间，含起点不含终点）
  *   - 空闲时段 = 高峰价 × offPeakMultiplier（官方 0.5）
  *   - `weekendRelaxFrom` 当日 00:00 起，周末（周六/周日）全天按空闲价；
@@ -88,6 +96,9 @@ export declare function emptyBuckets(): TokenBuckets;
  *
  * 注意 `deepseek-flash` 与 `deepseek-v4-flash` 同时保留：前者是当前 DSH
  * 模型目录里的 id，后者出现在较早的会话日志中，两者单价相同。
+ *
+ * 旧 id `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` 对应的模型已下线，
+ * 请求由 DeepSeek-V4.1-Flash 提供服务并按 Flash 价格计费，所以沿用同一张价目。
  *
  * `timezone` 默认 `Asia/Shanghai`：高峰时段是按北京时间定义的整点，日期 / 星期 /
  * 小时因此必须也在北京时间下求解。早期版本留空并回落到运行环境本地时区，机器时区

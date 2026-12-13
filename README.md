@@ -175,27 +175,30 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
     balanceEnabled: true            # 是否显示官方账户余额（false = 本插件完全不联网）
     # apiKey: 'sk-…'                # 留空即可：依次用 DEEPSEEK_API_KEY 与 .credentials.yaml
     models:
-      deepseek-flash:      { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
-      deepseek-v4-pro:     { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 9 }
-      deepseek-v4-flash:   { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
-      _default:            { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
+      deepseek-flash:      { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
+      deepseek-v4-pro:     { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3,  cacheWritePerM: 0 }
+      deepseek-v4-flash:   { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
+      _default:            { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
 ```
 
 > **注意**：`ctx.settings` 的命名空间是 Loader 的**行 id**（这里是 `usage-billing`），不是包名。所以在设置页保存单价后，写回的是 `id: usage-billing` 这一行。请不要改动这个 id，否则已保存的价格会失配。
 
 ### 默认单价
 
-默认表取自 DeepSeek 官方定价文档（人民币 / 百万 token，高峰价）：
+默认表取自 DeepSeek 官方定价文档（人民币 / 百万 token，高峰价；2026-12-13 采集）：
+<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>
 
 | 模型 id | 输入（未命中） | 输出 | 输入（命中） | 缓存写入 |
 | --- | --- | --- | --- | --- |
-| `deepseek-flash` | 3 | 9 | 0.1 | 3 |
-| `deepseek-v4-pro` | 9 | 27 | 0.3 | 9 |
-| `deepseek-v4-flash`（历史 id） | 3 | 9 | 0.1 | 3 |
-| `deepseek-v4-flash-vision-exp` | 3 | 9 | 0.1 | 3 |
-| `_default`（兜底） | 3 | 9 | 0.1 | 3 |
+| `deepseek-flash`（V4.1 Flash） | 2 | 8 | 0.04 | 0 |
+| `deepseek-v4-pro`（V4 Pro） | 9 | 27 | 0.3 | 0 |
+| `deepseek-v4-flash`（历史 id） | 2 | 8 | 0.04 | 0 |
+| `deepseek-v4-flash-vision-exp`（历史 id） | 2 | 8 | 0.04 | 0 |
+| `_default`（兜底） | 2 | 8 | 0.04 | 0 |
 
-`deepseek-flash` 是当前 DSH 模型目录里的 id，`deepseek-v4-flash` 出现在较早的会话日志中，两者都保留、单价相同。未列出的模型走 `_default`。
+`deepseek-flash` 是当前 DSH 模型目录里的 id，`deepseek-v4-flash` 出现在较早的会话日志中，官方已下线但请求仍由 V4.1-Flash 承接、按 Flash 价计费，所以两者保留且单价相同。未列出的模型走 `_default`。
+
+> **缓存写入为什么是 0**：官方价目表只有「缓存命中输入 / 未命中输入 / 输出」三项，没有单独的缓存写入价格，缓存写入因此按 0 计（会话日志里的 `cacheWriteTokens` 目前也恒为 0）。
 
 ### 峰谷规则
 
@@ -223,16 +226,19 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
 
 > ⚠️ 早期版本把 `timezone` 留空并回落到 `Date` 的本地时区。机器时区为 UTC 时，北京
 > 09:00 会被读成 01:00 而按**空闲价**计费——账单静默算错，`TZ=UTC` 下测试套件也会挂
-> 2 个用例。现在默认固定为北京，`TZ=UTC` / `TZ=America/New_York` 下 106 个用例全绿。
+> 2 个用例。现在默认固定为北京，`TZ=UTC` / `TZ=America/New_York` 下 130 个用例全绿。
 
 如果你的工作时段本来就不在北京时间，显式配置 `timezone` 即可（例如 `Europe/Berlin`），
 此时峰谷时段按该时区的整点解释。
 
 ### 节假日日历
 
-内置 **2026 年**放假安排，逐条转录自官方通知：
-[国务院办公厅关于2026年部分节假日安排的通知](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm)
-（国办发明电〔2025〕7号）。
+内置 **2026–2027 年**放假安排，逐条转录自官方通知：
+
+- 2026 年：[国务院办公厅关于2026年部分节假日安排的通知](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm)（国办发明电〔2025〕7号）
+- 2027 年：[国务院办公厅关于2027年部分节假日安排的通知](https://www.gov.cn/zhengce/content/202611/content_7085101.htm)（国办发明电〔2026〕10号）
+
+**2026 年**
 
 | 假期 | 放假 | 调休上班 |
 | --- | --- | --- |
@@ -244,6 +250,18 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
 | 中秋节 | 09-25 → 09-27 | — |
 | 国庆节 | 10-01 → 10-07 | 09-20、10-10 |
 
+**2027 年**
+
+| 假期 | 放假 | 调休上班 |
+| --- | --- | --- |
+| 元旦 | 01-01 → 01-03 | — |
+| 春节 | 02-05 → 02-13 | 01-31、02-14 |
+| 清明节 | 04-03 → 04-05 | — |
+| 劳动节 | 05-01 → 05-05 | 05-08 |
+| 端午节 | 06-09 | — |
+| 中秋节 | 09-15 | — |
+| 国庆节 | 10-01 → 10-07 | 09-26、10-09 |
+
 > ⚠️ **后续年份需要你自己补**。国务院每年 11 月左右公布次年安排，内置数据因此有个明确的
 > 截止点（看板上「扫描信息 → 节假日日历覆盖」会显示覆盖到哪一年）。未覆盖的年份会**静默
 > 退回「只看周六周日」**的老行为，所以到期后请补上：
@@ -253,7 +271,7 @@ managed exclusively by the Electron application`）——上面这条是 Desktop
   name: 'dsh-usage-billing-19pt'
   config:
     extraHolidays:                       # 叠加在内置数据之上，不会覆盖内置
-      - { name: 元旦, from: '2027-01-01', to: '2027-01-03' }
+      - { name: 元旦, from: '2028-01-01', to: '2028-01-03' }
     extraMakeupWorkdays:                 # 这些日期按工作日分峰谷
       - '2027-01-04'
 ```
@@ -498,6 +516,25 @@ npm 上的 `dsh-usage-billing`（0.9.5，维护者 `ohmyrika`）是**另一套�
 > ⚠️ 因此**两份不要同时装**：两者都会注册 `/usage-billing` 前缀路由，并且**换装本包后
 > `usage_billing` 动态工具会消失**（那是 0.9.5 提供的，本包不提供）。
 
+### 本轮更新（v1.1.0 · 适配 DSH 0.3.0-rc.1）
+
+1. **重新可以加载**。旧版声明 `@deepseek-ai/dsh-host-webserver: ^0.2.0-rc.1`，而 `^0.x` 语义封顶
+   0.2.x；0.3.0-rc.1 的 DSH 因此**跳过整个 bundle**（`list_bundles` 里 bundle 仍在、`rows` 为空），
+   `/usage-billing/*` 与客户端产物一起 404。现在改用 `engines.dsh: "^0.3.0-rc.1"` 声明兼容范围，
+   peer 同步到 cordis `~4.2.0` / webserver `^0.3.0-rc.1` / schemastery `~3.20.0`。
+2. **信任配置迁移**。`webRuntime` 在 0.2.1-alpha.1 起被 `webStartup` 取代，读受信主机名的代码
+   改为 `ctx.get('webStartup')?.trustedHosts`（可选服务，缺了也不影响只读看板）。
+3. **路由显式 `auth: 'anonymous'`**。DSH 0.3 起路由 `auth` 缺省为 `required`：不带 Cookie 的
+   本地调用（`bin/usage-report.mjs`、curl）会拿到 503。本路由只读且自带 Host 围栏，因此声明
+   anonymous；`dsh-client-connection` 的 `webserver/authorize` 仍会先按受信主机名拒绝外部来源。
+4. **价目表对齐 2026-12 官方价**（人民币 / 百万 token，高峰）：Flash 输入 2、输出 8、缓存命中
+   0.04；Pro 9 / 27 / 0.3；缓存写入按 0 计（官方价目表没有这一项）。旧表的 Flash 是 3 / 9 / 0.1，
+   仅缓存命中一项就贵 2.5 倍——本机会话库按旧表算 ¥223.43，按官方价是 ¥119.12（**高估 1.88 倍**）。
+5. **节假日日历补到 2027 年**（国办发明电〔2026〕10号），覆盖年份与冲突仍会在「扫描信息」与
+   `/usage-billing/health` 里报告。
+6. **开发依赖升级到 React 19**（与 0.3.0 的客户端运行时一致）；面板渲染测试的卸载改用 `act`
+   包裹，适配 React 19 的调度时序。
+
 ### 本轮修复（v1.0.0）
 
 1. **时区默认改为 `Asia/Shanghai`**。此前留空会回落到运行环境本地时区，机器时区为 UTC 时
@@ -535,7 +572,7 @@ pnpm install
 pnpm run typecheck      # tsc --noEmit
 pnpm run build:client   # 只重建 lib/client.js
 pnpm run build          # 客户端产物 + tsc
-pnpm test               # 128 个用例，含真实 cordis + webserver 的集成测试
+pnpm test               # 130 个用例，含真实 cordis + webserver 的集成测试
 pnpm run verify         # 测试 + 客户端产物契约检查 + 真实会话库对账
 ```
 
@@ -546,7 +583,7 @@ pnpm run verify         # 测试 + 客户端产物契约检查 + 真实会话库
 - `tests/pricing.test.mjs` —— 单价兜底与合并、峰谷边界（含起点不含终点）、周末规则生效日期、跨时区日期/小时分解、金额公式。
 - `tests/parse.test.mjs` —— 文件名选版（含 v4 与不设上限的代号）、zstd 多帧扫描与坏帧容错、`(turn, step)` 去重、模型归因优先级、损坏行容错、CRLF。
 - `tests/cache.test.mjs` —— 指纹随数量/字节/mtime 变化、缓存命中与失效、原子替换、损坏容错、端到端二次读取。
-- `tests/holidays.test.mjs` —— 2026 年放假安排逐条对账、节假日/调休/周末的优先级与金额。
+- `tests/holidays.test.mjs` —— 2026/2027 年放假安排逐条对账、节假日/调休/周末的优先级与金额。
 - `tests/host-route.test.mjs` —— 把插件挂进真实 cordis + 真实 `dsh-host-webserver`，用合成的压缩会话库验证路由、计费数字、配置热更新、信任围栏、卸载时路由释放，以及 **`/export` 真的能导出**（BOM、`Content-Disposition`、非法参数 400）与 **`?home=` 真的生效**。
 - `tests/panel-render.test.mjs` —— 在 jsdom 里真正挂载看板，验证九个区块、24 小时刻度独立成行、热力时间窗、图标、槽位注册顺序、三个列表的 8 行滑块。
 - `tests/dashboard.test.mjs` —— 默认时区为北京（`TZ=UTC` 回归）、调休周末与法定节假日全天按空闲价、客户端与主机口径同构、无时间戳采样不进统计、`recent` 有界且峰谷正确、CSV/JSON 导出与文件名、卡片自选与 localStorage、分页夹回、今日汇总与本日时段分布与整体重算同口径。
@@ -556,9 +593,10 @@ pnpm run verify         # 测试 + 客户端产物契约检查 + 真实会话库
 
 ## 兼容性
 
+- DSH：`^0.3.0-rc.1`（声明在 `engines.dsh`，由 DSH 在装载时判定）。0.2.x 不再支持。
 - Node：`^22.19.0 || >=24.0.0`（与 DSH 一致；同步 zstd 解压自 Node 22.19 起可用，缺失时自动退回异步路径）。
-- `peerDependencies`：`@deepseek-ai/cordis` ^4.0.4、`@deepseek-ai/dsh-host-webserver` ^0.2.0-rc.1、`@deepseek-ai/schemastery` ^3.18.4。
-- 若 DSH 版本升级导致 peer 范围不匹配，插件会在加载时被拦下，需要按提示授予一次版本豁免。
+- `peerDependencies`：`@deepseek-ai/cordis` ~4.2.0、`@deepseek-ai/dsh-host-webserver` ^0.3.0-rc.1、`@deepseek-ai/schemastery` ~3.20.0。
+- 声明了 `engines.dsh` 时，DSH 只用它判定兼容；再升级 DSH 只需改这一处（或按提示授予一次版本豁免）。
 
 ## 许可
 

@@ -112,8 +112,9 @@ test('无时间戳的采样不计入任何统计，只单独计数', async () =>
   // 有 3 条采样，但只有 2 条带时间戳：777K 那一条既不进总量也不进费用
   assert.equal(t.input, 3_000_000, '无时间戳的 777K 不应计入输入总量')
   assert.equal(t.tokens, 3_000_000, 'tokens 与 input 同源')
-  assert.ok(Math.abs(t.cost - 6) < 1e-9, `费用应为 3 + 3 = 6，实际 ${t.cost}`)
-  assert.ok(Math.abs(t.baselineCost - 9) < 1e-9, '全高峰口径应为 9')
+  // Flash 高峰输入 2 元/M：1M 高峰 = 2；2M 空闲 ×0.5 = 2；合计 4
+  assert.ok(Math.abs(t.cost - 4) < 1e-9, `费用应为 2 + 2 = 4，实际 ${t.cost}`)
+  assert.ok(Math.abs(t.baselineCost - 6) < 1e-9, '全高峰口径应为 6')
 
   // 关键一致性：totals 与日期×小时桶求和必须相等（以前会不等）
   const bucketCost = overview.byDayHour.reduce((sum, bucket) => {
@@ -145,8 +146,8 @@ test('「最近调用」按时间倒序、有界，且每次调用的峰谷与�
   const peakCall = recent.find((call) => call.peak)
   const offCall = recent.find((call) => !call.peak)
   assert.ok(peakCall && offCall, '应各有一条高峰与空闲调用')
-  assert.ok(Math.abs(peakCall.cost - 3) < 1e-9, `高峰调用费用应为 3，实际 ${peakCall.cost}`)
-  assert.ok(Math.abs(offCall.cost - 3) < 1e-9, `空闲调用费用应为 3（6 × 0.5），实际 ${offCall.cost}`)
+  assert.ok(Math.abs(peakCall.cost - 2) < 1e-9, `高峰调用费用应为 2，实际 ${peakCall.cost}`)
+  assert.ok(Math.abs(offCall.cost - 2) < 1e-9, `空闲调用费用应为 2（4 × 0.5），实际 ${offCall.cost}`)
 })
 
 /* ============================================================== 导出 */
@@ -310,8 +311,8 @@ test('summarizeBuckets 与 recompute 的口径一致', () => {
   assert.equal(summary.tokens, 3_000_000)
   assert.ok(Math.abs(summary.cost - billing.total) < 1e-12, '今日汇总与整体重算必须同口径')
   assert.ok(Math.abs(summary.baseline - billing.baseline) < 1e-12)
-  assert.ok(Math.abs(summary.cost - 6) < 1e-12, `应为 3（高峰）+ 3（空闲 ×0.5），实际 ${summary.cost}`)
-  assert.ok(Math.abs(summary.modelCost.get('deepseek-flash') - 6) < 1e-12, '按模型拆分的费用也应一致')
+  assert.ok(Math.abs(summary.cost - 4) < 1e-12, `应为 2（高峰 1M）+ 2（空闲 2M ×0.5），实际 ${summary.cost}`)
+  assert.ok(Math.abs(summary.modelCost.get('deepseek-flash') - 4) < 1e-12, '按模型拆分的费用也应一致')
 })
 
 /* ======================================== 调休周末口径 + 本日时段分布 */
@@ -373,21 +374,21 @@ test('本日时段汇总：固定 24 条、只取当天、费用按峰谷口径'
     cost: 0,
   })
   const buckets = [
-    bucket('2026-10-10', 6, 10, 1_000_000), // 调休周六 10:00 → 空闲 1.5
-    bucket('2026-10-12', 1, 10, 1_000_000), // 工作日 10:00 → 高峰 3（不该计入 10-10）
+    bucket('2026-10-10', 6, 10, 1_000_000), // 调休周六 10:00 → 空闲 1
+    bucket('2026-10-12', 1, 10, 1_000_000), // 工作日 10:00 → 高峰 2（不该计入 10-10）
   ]
 
   const result = panel.summarizeTodayHours(buckets, '2026-10-10', 0, pricing)
   assert.equal(result.hours.length, 24, '固定 24 条')
   assert.equal(result.weekday, 6, '有当天桶时取桶里的星期')
   assert.ok(
-    Math.abs(result.hours[10].cost - 1.5) < 1e-12,
-    `调休周末 10:00 应为 1.5，实际 ${result.hours[10].cost}`,
+    Math.abs(result.hours[10].cost - 1) < 1e-12,
+    `调休周末 10:00 应为 1，实际 ${result.hours[10].cost}`,
   )
   assert.equal(result.hours[10].peak, false, '调休周末该小时为空闲')
   assert.equal(result.hours[10].tokens, 1_000_000)
   const total = result.hours.reduce((sum, row) => sum + row.cost, 0)
-  assert.ok(Math.abs(total - 1.5) < 1e-12, '只应计入当天的桶')
+  assert.ok(Math.abs(total - 1) < 1e-12, '只应计入当天的桶')
   assert.equal(result.hours[9].cost, 0, '没有数据的时段为 0')
 
   // 空数据：仍有 24 条、全为 0，且不抛

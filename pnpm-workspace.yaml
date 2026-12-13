@@ -10,3 +10,7 @@ packages:
 
 nodeLinker: hoisted
 autoInstallPeers: false
+minimumReleaseAgeExclude:
+  - '@deepseek-ai/dsh-host-webserver@0.3.0-rc.1'
+  - jsdom@31.3.0
+  - whatwg-url@17.3.2

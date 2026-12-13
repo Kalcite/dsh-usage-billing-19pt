@@ -203,12 +203,12 @@ test('挂载后路由可达并返回聚合结果', async () => {
     assert.equal(overview.scan.logsRead, 2, '两个合成会话都应被读到')
     assert.equal(overview.scan.logsFailed, 0)
 
-    // 计费正确性：高峰 1M 输入 @3 = 3 元；空闲 2M 输入 @3 ×0.5 = 3 元
+    // 计费正确性：Flash 高峰输入 2 元/M → 高峰 1M = 2 元；空闲 2M ×2 ×0.5 = 2 元
     assert.equal(overview.totals.input, 3_000_000)
-    assert.ok(Math.abs(overview.totals.cost - 6) < 1e-9, `总费用应为 6，实际 ${overview.totals.cost}`)
-    assert.ok(Math.abs(overview.totals.peakCost - 3) < 1e-9)
-    assert.ok(Math.abs(overview.totals.offPeakCost - 3) < 1e-9)
-    assert.ok(Math.abs(overview.totals.baselineCost - 9) < 1e-9, '全高峰口径应为 9')
+    assert.ok(Math.abs(overview.totals.cost - 4) < 1e-9, `总费用应为 4，实际 ${overview.totals.cost}`)
+    assert.ok(Math.abs(overview.totals.peakCost - 2) < 1e-9)
+    assert.ok(Math.abs(overview.totals.offPeakCost - 2) < 1e-9)
+    assert.ok(Math.abs(overview.totals.baselineCost - 6) < 1e-9, '全高峰口径应为 6')
 
     // 两个模型各自归因
     assert.deepEqual(overview.byModel.map((m) => m.model).sort(), ['deepseek-flash', 'deepseek-v4-flash'])
@@ -233,9 +233,9 @@ test('配置覆盖会改变计费结果', async () => {
   const harness = await mount({ offPeakMultiplier: 1 })
   try {
     const summary = await get(harness.port, `${ROUTE_PREFIX}/summary`)
-    // 高峰 1M×3 = 3；空闲 2M×3×1 = 6 → 合计 9
-    assert.ok(Math.abs(summary.body.overview.totals.cost - 9) < 1e-9,
-      `取消空闲折扣后总费用应为 9，实际 ${summary.body.overview.totals.cost}`)
+    // 高峰 1M×2 = 2；空闲 2M×2×1 = 4 → 合计 6
+    assert.ok(Math.abs(summary.body.overview.totals.cost - 6) < 1e-9,
+      `取消空闲折扣后总费用应为 6，实际 ${summary.body.overview.totals.cost}`)
   } finally {
     await harness.dispose()
   }
@@ -423,8 +423,8 @@ test('默认计费按时区归一（高峰 09:00 在北京时间判定）', asyn
     const overview = summary.body.overview
     assert.equal(overview.pricing.timezone, 'Asia/Shanghai', '归一化后的规则必须带确定时区')
     // 会话 alpha：北京 09:00 → 高峰；会话 beta：北京 13:00 → 空闲
-    assert.ok(Math.abs(overview.totals.peakCost - 3) < 1e-9, `高峰费用应为 3，实际 ${overview.totals.peakCost}`)
-    assert.ok(Math.abs(overview.totals.offPeakCost - 3) < 1e-9, `空闲费用应为 3，实际 ${overview.totals.offPeakCost}`)
+    assert.ok(Math.abs(overview.totals.peakCost - 2) < 1e-9, `高峰费用应为 2，实际 ${overview.totals.peakCost}`)
+    assert.ok(Math.abs(overview.totals.offPeakCost - 2) < 1e-9, `空闲费用应为 2，实际 ${overview.totals.offPeakCost}`)
   } finally {
     await harness.dispose()
   }

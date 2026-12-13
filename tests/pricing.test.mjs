@@ -135,27 +135,44 @@ test('costOfModelBuckets：多模型分别计价后统一乘峰谷系数', () =>
     'deepseek-flash': { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 },
     'deepseek-v4-pro': { input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
   }
-  // flash 输入 3 + pro 输出 27 = 30；空闲 ×0.5 = 15
-  assert.ok(Math.abs(costOfModelBuckets(models, 1, PRICING) - 30) < 1e-12)
-  assert.ok(Math.abs(costOfModelBuckets(models, 0.5, PRICING) - 15) < 1e-12)
+  // flash 输入 2 + pro 输出 27 = 29；空闲 ×0.5 = 14.5
+  assert.ok(Math.abs(costOfModelBuckets(models, 1, PRICING) - 29) < 1e-12)
+  assert.ok(Math.abs(costOfModelBuckets(models, 0.5, PRICING) - 14.5) < 1e-12)
 })
 
 test('costOfBucket：高峰桶与空闲桶费用成倍数关系', () => {
   const models = { 'deepseek-flash': { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 } }
   const peak = costOfBucket({ date: '2026-01-05', weekday: 1, hour: 10, models }, PRICING)
   const off = costOfBucket({ date: '2026-01-05', weekday: 1, hour: 13, models }, PRICING)
-  assert.ok(Math.abs(peak - 3) < 1e-12)
-  assert.ok(Math.abs(off - 1.5) < 1e-12)
+  assert.ok(Math.abs(peak - 2) < 1e-12)
+  assert.ok(Math.abs(off - 1) < 1e-12)
 })
 
 test('costOfBucket：周末全天空闲生效后与工作日空闲同价', () => {
   const models = { 'deepseek-flash': { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 } }
   const saturdayPeakHour = costOfBucket({ date: '2026-09-05', weekday: 6, hour: 10, models }, PRICING)
-  assert.ok(Math.abs(saturdayPeakHour - 1.5) < 1e-12, '周末 10 点应按空闲价 1.5')
+  assert.ok(Math.abs(saturdayPeakHour - 1) < 1e-12, '周末 10 点应按空闲价 1')
 })
 
 test('totalTokens 求和四个桶', () => {
   assert.equal(totalTokens({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }), 10)
+})
+
+test('默认价目锁定 DeepSeek 2026-12 官方价（人民币 / 百万 token，高峰）', () => {
+  // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
+  // 改价目必须同时改这里：它是「账单对不上」这类问题的第一道防线。
+  assert.deepEqual(DEFAULT_PRICING.models['deepseek-flash'],
+    { inputPerM: 2, outputPerM: 8, cacheReadPerM: 0.04, cacheWritePerM: 0 })
+  assert.deepEqual(DEFAULT_PRICING.models['deepseek-v4-pro'],
+    { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 0 })
+  // 已下线但仍在历史日志里的 id，按 Flash 价计费
+  for (const legacy of ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']) {
+    assert.deepEqual(DEFAULT_PRICING.models[legacy], DEFAULT_PRICING.models['deepseek-flash'], legacy)
+  }
+  assert.deepEqual(DEFAULT_PRICING.models._default, DEFAULT_PRICING.models['deepseek-flash'])
+  // 空闲价 = 高峰价的一半，且高峰时段就是北京 09-12 / 14-18
+  assert.equal(DEFAULT_PRICING.offPeakMultiplier, 0.5)
+  assert.deepEqual(DEFAULT_PRICING.peakSlots, [{ start: 9, end: 12 }, { start: 14, end: 18 }])
 })
 
 test('自定义 peakSlots 被完整采用', () => {

@@ -180,8 +180,14 @@ before(async () => {
   html = container.innerHTML
 })
 
-after(() => {
-  root?.unmount()
+after(async () => {
+  // React 19 的卸载会把被动效应的清理排进调度器微任务；直接同步 unmount 再删掉
+  // window，清理函数会在「window is not defined」上抛错（node:test 会把它记成
+  // after 钩子产生的异步活动并使整个文件失败）。用 act 包住并让调度器跑完。
+  if (root) {
+    await act(async () => { root.unmount() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  }
   // 必须还原全局：测试入口在**同一进程内**依次 import 所有测试文件，而这个文件
   // 把 fetch / document / window 换成了桩。不还原的话，后面跑的 host-route 用例
   // 会拿到桩 fetch —— 症状是它们单独跑全绿、进套件后集体失败（踩过一次）。

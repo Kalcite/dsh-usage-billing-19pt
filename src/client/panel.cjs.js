@@ -140,7 +140,9 @@ function recentDailyCosts(dayCost, today, count) {
 
 /* ------------------------------------------------------------ 计费（同构） */
 
-const DEFAULT_PRICE = { inputPerM: 3, outputPerM: 9, cacheReadPerM: 0.1, cacheWritePerM: 3 }
+// 只在主机没给 pricing 时兜底；正常路径用 /summary 返回的 pricing.models。
+// 数值对齐 DeepSeek 2026-12 官方价目（人民币 / 百万 token，高峰）：Flash 2 / 8 / 0.04。
+const DEFAULT_PRICE = { inputPerM: 2, outputPerM: 8, cacheReadPerM: 0.04, cacheWritePerM: 0 }
 
 function priceOfModel(model, pricing) {
   const models = (pricing && pricing.models) || {}

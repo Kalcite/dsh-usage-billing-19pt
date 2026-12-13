@@ -40,9 +40,9 @@ export declare const ROUTE_PREFIX = "/usage-billing";
  * 模块增强：本插件读取的事件与可选服务。
  *
  * `loader/volatile-update` 由 Loader 在 volatile 配置合并后触发，用来让派生
- * 的缓存失效；它不在 cordis 的内置事件表里，因此在这里声明。`webRuntime` 由
- * `@deepseek-ai/dsh-web-app` 在 Web 装配里提供（桌面 / headless 装配可能没有），
- * 所以按可选服务声明，用 `ctx.get` 读取。
+ * 的缓存失效；它不在 cordis 的内置事件表里，因此在这里声明。`webStartup` 由
+ * `web-startup` 行提供（DSH 0.2.1 起取代 `webRuntime`；桌面 / headless 装配可能
+ * 没有该服务），所以按可选服务声明，用 `ctx.get` 读取。
  */
 declare module '@deepseek-ai/cordis' {
     interface Events {
@@ -50,8 +50,8 @@ declare module '@deepseek-ai/cordis' {
         'loader/volatile-update'(paths: string[][]): void;
     }
     interface Context {
-        /** Web 装配的绑定派生值（受信主机名等）；非 Web 装配下为 undefined。 */
-        webRuntime?: {
+        /** 启动期信任配置（`--trusted-host` authority）；非 Web 装配下为 undefined。 */
+        webStartup?: {
             trustedHosts?: readonly string[];
         };
     }
@@ -88,7 +88,7 @@ export interface Config {
     /** 模型单价表；键是模型 id，`_default` 是兜底。留空则用官方默认表 */
     models: Volatile<Record<string, ModelPrice>>;
     /**
-     * 补充的法定节假日区间（在**内置 2026 年数据之上追加**）。
+     * 补充的法定节假日区间（在**内置 2026-2027 年数据之上追加**）。
      *
      * 国务院每年 11 月左右公布次年安排，内置数据有明确截止点；之后的年份在这里补。
      */

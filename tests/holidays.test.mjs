@@ -1,7 +1,8 @@
 // 法定节假日 / 调休上班日历与计费口径测试。
 //
-// 数据来源：国务院办公厅「关于2026年部分节假日安排的通知」国办发明电〔2025〕7号
-// https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm
+// 数据来源：
+//   2026 年 —— 国办发明电〔2025〕7号 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm
+//   2027 年 —— 国办发明电〔2026〕10号 https://www.gov.cn/zhengce/content/202611/content_7085101.htm
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -34,12 +35,36 @@ test('2026 年放假安排与官方通知逐条一致', () => {
     { name: '国庆节', from: '2026-10-01', to: '2026-10-07' },
   ]
   assert.deepEqual(
-    BUILTIN_HOLIDAY_CALENDAR.holidays.map((r) => ({ name: r.name, from: r.from, to: r.to })),
+    BUILTIN_HOLIDAY_CALENDAR.holidays
+      .filter((r) => r.from.startsWith('2026'))
+      .map((r) => ({ name: r.name, from: r.from, to: r.to })),
     expected,
   )
   assert.deepEqual(
-    [...BUILTIN_HOLIDAY_CALENDAR.makeupWorkdays].sort(),
+    BUILTIN_HOLIDAY_CALENDAR.makeupWorkdays.filter((d) => d.startsWith('2026')).sort(),
     ['2026-01-04', '2026-02-14', '2026-02-28', '2026-05-09', '2026-09-20', '2026-10-10'],
+  )
+})
+
+test('2027 年放假安排与官方通知逐条一致', () => {
+  const expected = [
+    { name: '元旦', from: '2027-01-01', to: '2027-01-03' },
+    { name: '春节', from: '2027-02-05', to: '2027-02-13' },
+    { name: '清明节', from: '2027-04-03', to: '2027-04-05' },
+    { name: '劳动节', from: '2027-05-01', to: '2027-05-05' },
+    { name: '端午节', from: '2027-06-09', to: '2027-06-09' },
+    { name: '中秋节', from: '2027-09-15', to: '2027-09-15' },
+    { name: '国庆节', from: '2027-10-01', to: '2027-10-07' },
+  ]
+  assert.deepEqual(
+    BUILTIN_HOLIDAY_CALENDAR.holidays
+      .filter((r) => r.from.startsWith('2027'))
+      .map((r) => ({ name: r.name, from: r.from, to: r.to })),
+    expected,
+  )
+  assert.deepEqual(
+    BUILTIN_HOLIDAY_CALENDAR.makeupWorkdays.filter((d) => d.startsWith('2027')).sort(),
+    ['2027-01-31', '2027-02-14', '2027-05-08', '2027-09-26', '2027-10-09'],
   )
 })
 
@@ -115,20 +140,20 @@ test('工作日非假期仍按高峰时段（回归）', () => {
 
 test('国庆假期把两个工作日的费用降到空闲价', () => {
   const models = { 'deepseek-flash': { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 } }
-  // 10:00 高峰时段内：假期应为 3 × 0.5 = 1.5；若按工作日则是 3
+  // Flash 高峰输入 2 元/M：10:00 假期应为 2 × 0.5 = 1；若按工作日则是 2
   const holiday = costOfBucket({ date: '2026-10-01', weekday: 4, hour: 10, models }, PRICING)
   const plainWorkday = costOfBucket({ date: '2026-10-12', weekday: 1, hour: 10, models }, PRICING)
-  assert.ok(Math.abs(holiday - 1.5) < 1e-12, `假期费用应为 1.5，实际 ${holiday}`)
-  assert.ok(Math.abs(plainWorkday - 3) < 1e-12, `普通工作日同小时应为 3，实际 ${plainWorkday}`)
+  assert.ok(Math.abs(holiday - 1) < 1e-12, `假期费用应为 1，实际 ${holiday}`)
+  assert.ok(Math.abs(plainWorkday - 2) < 1e-12, `普通工作日同小时应为 2，实际 ${plainWorkday}`)
 })
 
 test('调休上班的周末与普通周末同价（都是空闲价）', () => {
   const models = { 'deepseek-flash': { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 } }
-  // 2026-10-10 周六调休上班、2026-10-17 普通周六：10:00 都应是 1.5
+  // 2026-10-10 周六调休上班、2026-10-17 普通周六：10:00 都应是空闲价 1
   const makeup = costOfBucket({ date: '2026-10-10', weekday: 6, hour: 10, models }, PRICING)
   const plainSaturday = costOfBucket({ date: '2026-10-17', weekday: 6, hour: 10, models }, PRICING)
-  assert.ok(Math.abs(makeup - 1.5) < 1e-12, `调休周末应为空闲价 1.5，实际 ${makeup}`)
-  assert.ok(Math.abs(plainSaturday - 1.5) < 1e-12, `普通周六应为 1.5，实际 ${plainSaturday}`)
+  assert.ok(Math.abs(makeup - 1) < 1e-12, `调休周末应为空闲价 1，实际 ${makeup}`)
+  assert.ok(Math.abs(plainSaturday - 1) < 1e-12, `普通周六应为 1，实际 ${plainSaturday}`)
 })
 
 test('节假日折扣不受 weekendRelax 开关影响', () => {
@@ -164,18 +189,19 @@ test('mergeHolidayCalendar 在内置数据之上追加用户条目', () => {
 test('mergeHolidayCalendar 丢弃形态非法或区间倒置的条目', () => {
   const merged = mergeHolidayCalendar({
     holidays: [
-      { name: 'bad', from: '2027-1-1', to: '2027-01-03' },   // 非零填充
+      { name: 'bad', from: '2027-8-1', to: '2027-08-03' },   // 非零填充
       { name: 'bad', from: '2027-13-01', to: '2027-13-05' }, // 月份越界
-      { name: 'reversed', from: '2027-05-05', to: '2027-05-01' },
-      { name: 'ok', from: '2027-06-01', to: '2027-06-03' },
+      { name: 'reversed', from: '2027-08-05', to: '2027-08-01' },
+      { name: 'ok', from: '2027-08-01', to: '2027-08-03' },   // 8 月没有内置假期
     ],
-    makeupWorkdays: ['nope', '2027-06-04'],
+    makeupWorkdays: ['nope', '2027-08-04'],
   })
   assert.equal(merged.holidays.length, BUILTIN_HOLIDAY_CALENDAR.holidays.length + 1, '只保留合法条目')
-  assert.equal(isHoliday('2027-06-02', merged), true)
+  assert.equal(isHoliday('2027-08-02', merged), true)
   // 区间倒置的条目即便被保留也不会匹配任何日期
-  assert.equal(isHoliday('2027-05-03', merged), false)
-  assert.deepEqual(merged.makeupWorkdays.filter((d) => d.startsWith('2027')), ['2027-06-04'])
+  assert.equal(isHoliday('2027-08-03', merged), true)
+  assert.equal(isHoliday('2027-05-03', merged), true, '2027-05-03 属于内置劳动节')
+  assert.deepEqual(merged.makeupWorkdays.filter((d) => d.startsWith('2027-08')), ['2027-08-04'])
 })
 
 test('resolvePricing 始终给出日历（默认即内置）', () => {
@@ -186,8 +212,8 @@ test('resolvePricing 始终给出日历（默认即内置）', () => {
 
 test('holidayCalendarCoverage 报告覆盖年份与冲突', () => {
   const cov = holidayCalendarCoverage(PRICING.calendar)
-  assert.deepEqual(cov.years, [2026])
-  assert.equal(cov.lastDate, '2026-10-07')
+  assert.deepEqual(cov.years, [2026, 2027])
+  assert.equal(cov.lastDate, '2027-10-07')
   assert.deepEqual(cov.conflicts, [], '内置数据不应有假期/调休冲突')
 
   // 故意把某天同时标为假期与调休 → 应被报为冲突，且按节日计（优先级更高）
@@ -201,5 +227,5 @@ test('holidayCalendarCoverage 报告覆盖年份与冲突', () => {
 })
 
 test('pricingCalendarCoverage 可从规则直接取覆盖情况', () => {
-  assert.deepEqual(pricingCalendarCoverage(PRICING).years, [2026])
+  assert.deepEqual(pricingCalendarCoverage(PRICING).years, [2026, 2027])
 })

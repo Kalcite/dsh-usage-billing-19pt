@@ -1,6 +1,6 @@
 {
   "name": "dsh-usage-billing-19pt",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "DeepSeek Harness 用量与计费插件 — 扫描会话日志统计 Token 消耗，按多模型单价与峰谷时段（北京时间）实时计费，提供费用总览、Token 构成、日历热力图、会话钻取等看板，单价与峰谷规则可在设置中实时调整。",
   "keywords": [
     "dsh",
@@ -26,7 +26,8 @@
     "access": "public"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.1"
   },
   "main": "lib/index.js",
   "types": "./lib/index.d.ts",
@@ -92,9 +93,9 @@
     "verify": "node scripts/run-tests.mjs && node scripts/check-client-bundle.mjs && node scripts/check-ledger.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.0-rc.1",
-    "@deepseek-ai/schemastery": "^3.18.4"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.20.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-host-webserver": {
@@ -105,14 +106,14 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.0.4",
+    "@deepseek-ai/cordis": "4.2.0",
     "@deepseek-ai/cosmokit": "^1.8.5",
-    "@deepseek-ai/dsh-host-webserver": "0.2.0-rc.2",
-    "@deepseek-ai/schemastery": "3.18.4",
-    "@types/node": "^22.0.0",
-    "jsdom": "^30.1.1",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
+    "@types/node": "^24.0.0",
+    "jsdom": "^31.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "^5.7.2"
   }
 }

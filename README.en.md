@@ -114,10 +114,10 @@ Every field has a default, so **no configuration is required** (the defaults are
     # timezone: 'Asia/Shanghai'     # defaults to the host's local zone
     # home: 'C:\Users\you\.dsh'     # session store; defaults to $DSH_HOME
     models:
-      deepseek-flash:    { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
-      deepseek-v4-pro:   { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 9 }
-      deepseek-v4-flash: { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
-      _default:          { inputPerM: 3, outputPerM: 9,  cacheReadPerM: 0.1, cacheWritePerM: 3 }
+      deepseek-flash:    { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
+      deepseek-v4-pro:   { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3,  cacheWritePerM: 0 }
+      deepseek-v4-flash: { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
+      _default:          { inputPerM: 2, outputPerM: 8,  cacheReadPerM: 0.04, cacheWritePerM: 0 }
 ```
 
 > `ctx.settings` namespaces by Loader **row id** (`usage-billing`), not package name. Saved rates are written back to the `id: usage-billing` row — don't rename that id, or previously saved rates stop matching.
@@ -128,13 +128,15 @@ CNY per million tokens, peak price:
 
 | Model id | Input (miss) | Output | Input (hit) | Cache write |
 | --- | --- | --- | --- | --- |
-| `deepseek-flash` | 3 | 9 | 0.1 | 3 |
-| `deepseek-v4-pro` | 9 | 27 | 0.3 | 9 |
-| `deepseek-v4-flash` (legacy id) | 3 | 9 | 0.1 | 3 |
-| `deepseek-v4-flash-vision-exp` | 3 | 9 | 0.1 | 3 |
-| `_default` (fallback) | 3 | 9 | 0.1 | 3 |
+| `deepseek-flash` (V4.1 Flash) | 2 | 8 | 0.04 | 0 |
+| `deepseek-v4-pro` (V4 Pro) | 9 | 27 | 0.3 | 0 |
+| `deepseek-v4-flash` (legacy id) | 2 | 8 | 0.04 | 0 |
+| `deepseek-v4-flash-vision-exp` (legacy id) | 2 | 8 | 0.04 | 0 |
+| `_default` (fallback) | 2 | 8 | 0.04 | 0 |
 
-`deepseek-flash` is the id in DSH's current model catalog; `deepseek-v4-flash` appears in older session logs. Both are kept, at the same rates. Unlisted models fall back to `_default`.
+`deepseek-flash` is the id in DSH's current model catalog; `deepseek-v4-flash` appears in older session logs. The legacy models are retired upstream but still billed at the Flash rates, so both are kept at the same prices. Unlisted models fall back to `_default`.
+
+Taken from <https://api-docs.deepseek.com/quick_start/pricing/> on 2026-12-13. DeepSeek lists no separate cache-write price, so cache writes are priced at 0 (logged `cacheWriteTokens` are 0 as well).
 
 ### Peak / off-peak
 
@@ -143,14 +145,18 @@ Precedence, highest first: **statutory holiday → makeup workday → weekend �
 - Peak windows default to **09:00–12:00 and 14:00–18:00 Beijing time**, start inclusive, end exclusive.
 - Off-peak = peak × `offPeakMultiplier` (default 0.5).
 - **Statutory holidays are all-day off-peak**, including holidays that land on weekdays (e.g. 2026-10-01 Thu, 10-02 Fri) and every day of a bridging holiday. This is **independent of the `weekendRelax` switch** — Spring Festival / National Day discounts have nothing to do with "weekend discounts".
-- **Makeup workdays bill as weekdays** (peak/off-peak by window). These are Saturdays/Sundays people actually work (e.g. 2026-09-20 Sun, 2026-10-10 Sat), so they must not take the all-day weekend discount.
+- **Makeup workdays still bill as weekends**: all-day off-peak. A makeup day only changes which day counts as a rest day; DeepSeek's weekend discount follows Saturday/Sunday itself (e.g. 2026-09-20 Sun, 2026-10-10 Sat). `weekendRelaxFrom` gates this the same way.
 - **Ordinary weekends (Sat/Sun) are all-day off-peak** from `weekendRelaxFrom` (default `2026-08-23`) at 00:00; earlier weekends still split by window.
 - Each **date × hour × model** bucket decides independently, so usage crossing a window boundary is billed correctly.
 
 ### Holiday calendar
 
-**2026** is built in, transcribed from the official notice:
-[Notice of the General Office of the State Council on 2026 public holiday arrangements](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm).
+**2026 and 2027** are built in, transcribed from the official notices:
+
+- 2026: [Notice of the General Office of the State Council on 2026 public holiday arrangements](https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm)
+- 2027: [Notice of the General Office of the State Council on 2027 public holiday arrangements](https://www.gov.cn/zhengce/content/202611/content_7085101.htm)
+
+**2026**
 
 | Holiday | Days off | Makeup workdays |
 | --- | --- | --- |
@@ -162,6 +168,18 @@ Precedence, highest first: **statutory holiday → makeup workday → weekend �
 | Mid-Autumn | 09-25 → 09-27 | — |
 | National Day | 10-01 → 10-07 | 09-20, 10-10 |
 
+**2027**
+
+| Holiday | Days off | Makeup workdays |
+| --- | --- | --- |
+| New Year | 01-01 → 01-03 | — |
+| Spring Festival | 02-05 → 02-13 | 01-31, 02-14 |
+| Qingming | 04-03 → 04-05 | — |
+| Labour Day | 05-01 → 05-05 | 05-08 |
+| Dragon Boat | 06-09 | — |
+| Mid-Autumn | 09-15 | — |
+| National Day | 10-01 → 10-07 | 09-26, 10-09 |
+
 > ⚠️ **Later years are yours to maintain.** The State Council publishes the next year's
 > schedule around November, so the built-in data has a definite cut-off (the panel shows it
 > under *Scan info → holiday calendar coverage*). Uncovered years **silently fall back to
@@ -172,9 +190,9 @@ Precedence, highest first: **statutory holiday → makeup workday → weekend �
   name: 'dsh-usage-billing-19pt'
   config:
     extraHolidays:                       # appended on top of the built-in data
-      - { name: 'New Year', from: '2027-01-01', to: '2027-01-03' }
+      - { name: 'New Year', from: '2028-01-01', to: '2028-01-03' }
     extraMakeupWorkdays:
-      - '2027-01-04'
+      - '2028-01-04'
 ```
 
 ```
@@ -319,7 +337,7 @@ pnpm install
 pnpm run typecheck      # tsc --noEmit
 pnpm run build:client   # rebuild lib/client.js only
 pnpm run build          # client artifact + tsc
-pnpm test               # 55 cases, including a real cordis + webserver integration test
+pnpm test               # 130 cases, including a real cordis + webserver integration test
 pnpm run verify         # tests + client-artifact contract + real session-store reconciliation
 ```
 
@@ -374,9 +392,10 @@ command above is Desktop's own bundled command runtime
 
 ## Compatibility
 
+- DSH `^0.3.0-rc.1` (`engines.dsh`, evaluated by DSH at load time). 0.2.x is no longer supported.
 - Node `^22.19.0 || >=24.0.0` (matching DSH; synchronous zstd decompression exists from Node 22.19 and the plugin falls back to the async path when absent).
-- `peerDependencies`: `@deepseek-ai/cordis` ^4.0.4, `@deepseek-ai/dsh-host-webserver` ^0.2.0-rc.1, `@deepseek-ai/schemastery` ^3.18.4.
-- If a DSH upgrade moves outside those peer ranges the plugin is blocked at load until the user grants a per-version exemption.
+- `peerDependencies`: `@deepseek-ai/cordis` ~4.2.0, `@deepseek-ai/dsh-host-webserver` ^0.3.0-rc.1, `@deepseek-ai/schemastery` ~3.20.0.
+- When `engines.dsh` is present, DSH relies on it alone for compatibility; a future DSH upgrade only needs that range updated (or a per-version exemption).
 
 ## License
 

@@ -30,9 +30,9 @@
 #       # timezone: Asia/Shanghai
 #       # home: 'C:\Users\you\.dsh'
 #       models:
-#         deepseek-flash: { inputPerM: 3, outputPerM: 9, cacheReadPerM: 0.1, cacheWritePerM: 3 }
-#         deepseek-v4-pro: { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 9 }
-#         _default: { inputPerM: 3, outputPerM: 9, cacheReadPerM: 0.1, cacheWritePerM: 3 }
+ #         deepseek-flash: { inputPerM: 2, outputPerM: 8, cacheReadPerM: 0.04, cacheWritePerM: 0 }
+ #         deepseek-v4-pro: { inputPerM: 9, outputPerM: 27, cacheReadPerM: 0.3, cacheWritePerM: 0 }
+ #         _default: { inputPerM: 2, outputPerM: 8, cacheReadPerM: 0.04, cacheWritePerM: 0 }
 #
 # 更省事的做法：留空即可用官方默认值，之后在「设置 → 插件 → dsh-usage-billing-19pt」
 # 里实时改——那些字段都是 volatile，由 Loader 写回 profile patch。
